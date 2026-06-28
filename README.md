@@ -1,6 +1,6 @@
 # mcp-check
 
-MCP security tools. Two scanners, zero dependencies, single files.
+MCP security tools. Three scanners, zero dependencies, single files.
 
 ```bash
 # Audit your local MCP configs for secrets, known CVEs, scope issues
@@ -8,6 +8,9 @@ bun mcp-audit.ts
 
 # Test a live MCP server for protocol-level vulnerabilities
 bun mcp-check.ts https://your-server.example.com/mcp
+
+# Score every tool's blast radius from schema alone
+bun mcp-risk.ts https://your-server.example.com/mcp
 ```
 
 ## mcp-audit: Configuration Security Auditor
@@ -135,6 +138,60 @@ bun mcp-check.ts <url>    # test live server
 - [arxiv 2603.10163](https://arxiv.org/html/2603.10163) -- MCP clause-compliance vulnerabilities (1,265 risks)
 - [OWASP MCP Top 10](https://owasp.org/www-project-model-context-protocol-top-10/)
 - [CVE-2026-26118](https://msrc.microsoft.com/) -- Azure MCP elevation of privilege
+
+## mcp-risk: Tool Blast Radius Scorer
+
+Predicts blast radius from MCP tool schemas alone — no source code access needed. Based on the [AIRQ Q2 2026](https://airiskquadrant.com) finding: "tool execution alone explains 76% of blast radius."
+
+Connects to a live MCP server, pulls `tools/list`, and scores each tool on 5 dimensions:
+
+| Dimension | What it measures | Score |
+|-----------|-----------------|-------|
+| Action Type | read / mutate / execute / destroy | 0-10 |
+| Input Freedom | constrained (enum) / free-form / code | 0-10 |
+| Scope | local / filesystem / network / database / credentials | 0-10 |
+| Reversibility | idempotent / recoverable / permanently destructive | 0-10 |
+| External Reach | local-only / network / arbitrary URL | 0-10 |
+
+Detects the **Lethal Trifecta** (AIRQ): private data access + untrusted content exposure + outbound actions. 98% of agents exhibiting all three fail the AIRQ security bar.
+
+```bash
+# Score a live server
+bun mcp-risk.ts https://your-server.example.com/mcp
+
+# Verbose: show per-dimension breakdown
+bun mcp-risk.ts https://your-server.example.com/mcp --verbose
+
+# JSON output (for CI/CD)
+bun mcp-risk.ts https://your-server.example.com/mcp --json
+
+# Score from piped tool definitions
+echo '[{"name":"x","description":"...","inputSchema":{...}}]' | bun mcp-risk.ts --stdin
+```
+
+### Example output
+
+```
+═══════════════════════════════════════════════════════════
+  MCP Tool Blast Radius Score — mcp-risk
+═══════════════════════════════════════════════════════════
+  Source:      https://your-server.example.com/mcp
+  Tools:       17
+  Avg Risk:    █████████░░░░░░░░░░░ 47/100
+  Max Risk:    ██████████████░░░░░░ 70/100
+  Risk Level:  CRITICAL
+  ⚠ LETHAL TRIFECTA: private data + untrusted input + outbound actions
+
+🔴 configure_notifications  ███████████░░░░ 70/100 [CRITICAL]
+   Flags: destructive-or-executing, likely-irreversible, external-reach
+
+🟠 WebFetch                 █████████░░░░░░ 62/100 [HIGH]
+   Flags: accepts-free-form-input, external-reach
+
+🟢 knowledge_search         ███░░░░░░░░░░░░ 18/100 [LOW]
+```
+
+---
 
 ## License
 
